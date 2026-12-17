@@ -1,4 +1,4 @@
-<h1 align="center">Detalhes Técnicos — HelpDesk API</h1>
+<h1 align="center">Detalhes Técnicos — HelpDeskAPI</h1>
 
 <p align="center">Idioma: <a href="details.md">English</a> · <strong>Português (BR)</strong></p>
 
@@ -208,7 +208,7 @@ Abra **http://localhost:5173**. O Vite encaminha `/api` para `http://127.0.0.1:8
 ## Estrutura do projeto
 
 ```text
-help-desk/
+HelpDeskAPI/
 ├── alembic/
 │   ├── env.py                   # usa engine/Base da app; URL vem de DATABASE_URL
 │   ├── script.py.mako

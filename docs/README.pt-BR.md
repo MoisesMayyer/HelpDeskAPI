@@ -1,4 +1,4 @@
-<h1 align="center">HelpDesk API</h1>
+<h1 align="center">HelpDeskAPI</h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python">
@@ -71,8 +71,8 @@ Suporte técnico interno de uma empresa. Cada chamado tem título, descrição, 
 Pré-requisitos: **Docker** com **Docker Compose** e Git. O Docker Compose inicia somente a API e o banco.
 
 ```bash
-git clone https://github.com/MoisesMayyer/HelpDesk-api.git
-cd HelpDesk-api
+git clone https://github.com/MoisesMayyer/HelpDeskAPI.git
+cd HelpDeskAPI
 docker compose up --build
 ```
 
