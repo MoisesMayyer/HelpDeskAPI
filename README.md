@@ -1,128 +1,268 @@
-<div align="center">
+<h1 align="center">HelpDesk API</h1>
 
-# Help Desk API
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/SQLAlchemy-2.x-D71F00" alt="SQLAlchemy">
+  <img src="https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white" alt="MySQL">
+  <img src="https://img.shields.io/badge/Pydantic-2.x-E92063" alt="Pydantic">
+  <img src="https://img.shields.io/badge/Alembic-1.13%2B-6BA81E" alt="Alembic">
+</p>
 
-**API REST para gerenciamento de chamados de suporte técnico em ambientes empresariais.**
+<p align="center">
+  <img src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black" alt="JavaScript">
+</p>
 
-![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
-![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-D71F00?logo=sqlalchemy&logoColor=white)
-![Alembic](https://img.shields.io/badge/Alembic-6BA81E)
-![PyJWT](https://img.shields.io/badge/PyJWT-000000?logo=jsonwebtokens&logoColor=white)
-![pytest](https://img.shields.io/badge/pytest-0A9EDC?logo=pytest&logoColor=white)
+<p align="center">Language: <strong>English</strong> · <a href="docs/README.pt-BR.md">Português (BR)</a></p>
 
-</div>
+---
 
+REST **multi-user** API for internal IT support tickets. Employees open and follow their own tickets; technicians take tickets from the queue and handle them; the requester confirms the solution or sends the ticket back. JWT login (30-min access token, 7-day refresh), access controlled by profile **and** by the user's relation to the ticket, vanilla HTML/CSS/JS frontend.
 
-API REST para suporte técnico interno de uma empresa. Funcionários abrem e acompanham chamados, técnicos atendem pela fila e o solicitante confirma a solução ou devolve o chamado para atendimento.
+[Swagger](http://127.0.0.1:8000/docs) · [ReDoc](http://127.0.0.1:8000/redoc)
 
 > [!WARNING]
-> **Somente para uso local.** A configuração atual inclui um atalho de desenvolvimento que permite a autopromoção a administrador. Não exponha a API publicamente sem remover ou proteger esse atalho e revisar a inicialização do primeiro administrador.
+> **Local use only.** The API ships a development shortcut (`PATCH /usuario/admin`) that lets any authenticated user promote themselves to administrator. Do not expose the service publicly without removing or protecting that route and reviewing how the first administrator is created.
 
-## Funcionalidades
+## Table of Contents
 
-- **Autenticação e permissões:** tokens JWT de acesso e renovação, senhas com hash Argon2 e acesso controlado pelo perfil e pela relação do usuário com o chamado.
-- **Fila de atendimento:** técnicos assumem chamados disponíveis, com proteção contra atribuição simultânea do mesmo chamado a dois técnicos. Administradores podem redistribuir atendimentos.
-- **Ciclo do chamado:** a API valida as mudanças de status. O técnico responsável registra a solução; só o solicitante pode fechar o chamado ou devolvê-lo para atendimento.
-- **Consultas e supervisão:** listagem com filtros, ordenação e paginação, comentários internos e histórico de alterações. Administradores gerenciam usuários e categorias e consultam o histórico.
-- **Interface web:** frontend em `docs/` para entrar, abrir e acompanhar chamados, atender solicitações e administrar contas e categorias conforme o perfil.
+[Overview](#overview) · [Features](#features) · [Access profiles](#access-profiles) · [Stack](#stack) · [Running locally](#running-locally) · [Usage](#usage) · [Endpoints](#endpoints) · [Business rules](#business-rules) · [Status codes](#status-codes) · [Data model](#data-model) · [Technical details](#technical-details)
 
-## Perfis de acesso
+## Overview
 
-| Perfil | Descrição |
-| --- | --- |
-| Funcionário | Abre chamados e acompanha as próprias solicitações. |
-| Técnico | Consulta a fila, assume chamados e atende os que estão sob sua responsabilidade. |
-| Administrador | Supervisiona os atendimentos sem herdar automaticamente as permissões de técnico. |
+An internal help desk for a company. Each ticket has a title, description, category, priority and status: `aberto`, `em_andamento`, `aguardando_resposta`, `resolvido`, or `fechado`.
 
-**Stack:** Python 3.11+, FastAPI, MySQL com PyMySQL, SQLAlchemy, Alembic e pytest.
+**Core focus: authorization by profile and by relation.** Access depends on the user's profile (`funcionario`, `tecnico`, `administrador`) **and** on whether the user is the requester or the assigned technician. Employees only see their own tickets; an administrative profile does not automatically inherit technician actions.
 
-## Como funciona o atendimento
+## Features
 
-| Etapa | O que acontece |
-| --- | --- |
-| **Abertura** | Qualquer perfil autenticado pode abrir um chamado com título, descrição e uma categoria ativa. A API identifica o solicitante pelo token e cria o chamado como `aberto`, sem técnico e com prioridade `nao_classificada`. |
-| **Triagem e atribuição** | Técnicos podem classificar a prioridade e corrigir a categoria de chamados não fechados, mesmo antes de assumirem o atendimento. Quando um técnico assume um chamado disponível, a API vincula o responsável e muda o status para `em_andamento`. |
-| **Atendimento** | O técnico responsável pode colocar o chamado em `aguardando_resposta` e retomá-lo depois. Para marcar um chamado como `resolvido`, ele precisa registrar a solução enquanto o chamado está `em_andamento`. |
-| **Confirmação** | O solicitante consulta a solução registrada. Se o problema foi resolvido, confirma o fechamento. Se persistir, informa o motivo da devolução, e o chamado volta para `em_andamento` com o mesmo técnico. |
-| **Redistribuição** | O administrador pode transferir um chamado já atribuído e ainda não fechado para outro técnico ativo. A troca não altera o status. |
+- **Authentication and permissions:** access and refresh JWT tokens, Argon2 password hashing, and access controlled by profile and the user's relation to the ticket.
+- **Service queue:** technicians take available tickets, with protection against two technicians claiming the same ticket at the same time. Administrators can reassign tickets.
+- **Ticket lifecycle:** the API validates every status change. The assigned technician records the solution; only the requester can close the ticket or send it back for service.
+- **Queries and supervision:** listings with filters, sorting and pagination, internal comments and change history. Administrators manage users and categories and read the history.
+- **Web interface:** frontend in `frontend/` to sign in, open and follow tickets, handle requests and manage accounts and categories according to the profile.
 
-### Regras de negócio
+## Access profiles
 
-- **Concorrência na fila:** ao assumir um chamado, a API bloqueia o registro no MySQL durante a transação e verifica se ele ainda está disponível. Se dois técnicos tentarem assumi-lo ao mesmo tempo, apenas um fica responsável; a outra tentativa recebe `409 Conflict`.
-- **Visibilidade:** funcionários só veem os próprios chamados. Técnicos e administradores veem todos, mas as ações dependem do perfil e, quando necessário, de ser o técnico responsável ou o solicitante. Um perfil administrativo, por si só, não permite assumir ou resolver chamados.
-- **Comentários e histórico:** técnicos criam comentários internos; técnicos e administradores podem lê-los. O histórico é exclusivo de administradores e registra ações como abertura, atribuição, mudanças de status, prioridade e categoria, resolução, devolução e fechamento, com autor, data e valores anterior e novo quando aplicável.
-- **Contas e categorias:** a exclusão é lógica: o registro é desativado, não apagado. Categorias inativas permanecem nos chamados já associados, mas não podem ser selecionadas na abertura ou na troca de categoria. A API impede desativar ou rebaixar o último administrador ativo.
-- **Sessão:** o login recebe o e-mail no campo `username` e retorna um token de acesso e outro de renovação. A renovação emite apenas um novo token de acesso. Alterar a senha ou desativar a conta invalida os tokens anteriores.
+| Profile | Description |
+|---|---|
+| Employee (`funcionario`) | Opens tickets and follows their own requests. |
+| Technician (`tecnico`) | Browses the queue, takes tickets and handles the ones assigned to them. |
+| Administrator (`administrador`) | Supervises service without automatically inheriting technician permissions. |
 
-## Endpoints principais
+## Stack
 
-| Operação | Rota | Quem pode usar |
-| --- | --- | --- |
-| Fazer login ou renovar o acesso | `POST /auth/login` · `POST /auth/refresh` | Login com credenciais; renovação com refresh token |
-| Abrir, listar ou consultar chamados | `POST /chamados` · `GET /chamados` · `GET /chamados/{chamado_id}` | Qualquer perfil autenticado, conforme a regra de visibilidade |
-| Assumir um chamado | `POST /chamados/{chamado_id}/assumir` | Técnico |
-| Registrar a solução | `POST /chamados/{chamado_id}/resolver` | Técnico responsável |
-| Consultar a última solução | `GET /chamados/{chamado_id}/resolucao` | Quem tem acesso ao chamado |
-| Fechar ou devolver | `POST /chamados/{chamado_id}/fechar` · `POST /chamados/{chamado_id}/devolver` | Solicitante do chamado |
-| Redistribuir ou consultar o histórico | `PUT /chamados/{chamado_id}/responsavel` · `GET /chamados/{chamado_id}/historico` | Administrador |
+| Layer | Technology |
+|---|---|
+| Language | Python 3.11+ |
+| Framework | FastAPI 0.115+ + Uvicorn |
+| ORM / database | SQLAlchemy 2 + MySQL 8.4 (PyMySQL) |
+| Local environment | Docker Compose + MySQL 8.4 |
+| Validation | Pydantic 2 + pydantic-settings |
+| Migrations | Alembic 1.13+ |
+| Authentication | PyJWT (HS256), pwdlib (Argon2), slowapi |
+| Frontend | HTML5, CSS3, JavaScript (ES modules), optional Vite 8 |
+| Tests | pytest + TestClient (mostly on a real MySQL) |
+| CI | GitHub Actions (Python 3.11 + MySQL 8.4) |
 
-Na listagem, é possível filtrar por status, prioridade, categoria, técnico responsável ou ausência de técnico. Por exemplo, `GET /chamados?status=aberto&sem_tecnico=true` mostra os chamados disponíveis na fila de atendimento. Por padrão, a API retorna até 20 chamados, dos mais recentes para os mais antigos. Use `limite` (até 100) e `deslocamento` para paginar; a resposta não inclui o total de registros.
+## Running locally
 
-Consulte o [Swagger](http://127.0.0.1:8000/docs) ou o [ReDoc](http://127.0.0.1:8000/redoc) para ver os campos e as respostas de cada rota.
-
-## Utilizar a interface web
-
-O frontend está em `docs/` e utiliza a API. Para uso local, primeiro inicie a API conforme a seção abaixo; em seguida, sirva o diretório `docs/` por um servidor web local e abra a página `index.html` pelo endereço fornecido por esse servidor. Não abra o arquivo diretamente como `file://`. A configuração padrão do frontend chama a API pelo caminho `/api`; se o servidor web não encaminhar `/api` para a API em `http://127.0.0.1:8000`, configure `VITE_API_BASE` no ambiente de build do frontend com a URL-base acessível da API. O projeto não documenta um comando de desenvolvimento ou publicação do frontend; não há um procedimento de deploy incluído aqui.
-
-### Entrar e criar contas
-
-Não há cadastro público de contas. Na tela de login, **Solicite uma conta** apenas informa que o usuário deve pedir ao administrador da empresa que a crie; não envia uma solicitação nem cria a conta.
-
-Em uma instalação nova:
-
-1. Crie o primeiro administrador pela API, usando `POST /usuario/inicializar-admin` no Swagger. Envie `nome`, `email` e `senha`; essa rota está disponível somente enquanto o banco ainda não tem usuários.
-2. Entre na interface com o e-mail e a senha definidos. O administrador inicial é encaminhado à lista de chamados.
-3. Abra **Usuários** e use **Novo usuário** para cadastrar cada pessoa. Informe nome, e-mail e senha inicial. As contas novas começam como **Funcionário**.
-4. Para conceder acesso de técnico ou administrador, use **Editar acesso** na conta correspondente. Também é possível desativar uma conta; contas desativadas não conseguem entrar.
-5. Abra **Categorias** e crie pelo menos uma categoria ativa antes de abrir chamados.
-
-O usuário pode alterar nome, e-mail e senha em **Minha conta**. Alterar a própria senha encerra a sessão e exige novo login. Não existe recuperação de senha pela interface.
-
-### Fluxo por perfil
-
-- **Funcionário:** em **Meus chamados**, abre um chamado com título, categoria ativa e descrição; acompanha somente as próprias solicitações. Quando o técnico registra uma solução, pode confirmar o fechamento ou devolver o chamado informando por que o problema persiste.
-- **Técnico:** usa **Fila** para localizar chamados abertos sem responsável e assumir um deles. Em **Em meu atendimento**, acompanha os chamados atribuídos a si. Pode classificar prioridade, corrigir categoria, registrar comentários internos, aguardar uma resposta, retomar o atendimento e registrar a solução. Apenas o técnico responsável pode executar as ações de atendimento que dependem da atribuição.
-- **Administrador:** consulta chamados e gerencia usuários e categorias. Pode redistribuir chamados já atribuídos para outro técnico ativo e consultar o histórico do chamado. O perfil administrativo não inclui automaticamente as ações exclusivas de técnico.
-
-Nas listas, é possível filtrar por status, prioridade e categoria; perfis com acesso ampliado também podem filtrar por técnico ou por chamados sem responsável. Os filtros avançados permitem ordenar os resultados. Se uma ação ou página não estiver disponível para o perfil, a interface pode ocultá-la, mas a API continua sendo a responsável por validar as permissões.
-
-**Atenção:** a interface não torna a configuração adequada para produção. A API atual inclui a rota de desenvolvimento `PATCH /usuario/admin`, que permite a qualquer usuário autenticado promover a própria conta a administrador. Não exponha o serviço publicamente sem remover ou proteger essa rota e revisar a inicialização do primeiro administrador.
-
-## Como rodar
-
-### Com Docker Compose
-
-Requisitos: Git, Docker e o plugin Docker Compose. O Compose inicia somente a API e o banco.
+Prerequisites: **Docker** with **Docker Compose** and Git. Docker Compose starts the API and the database only.
 
 ```bash
-git clone https://github.com/MoisesMayyer/HelpDesk-api
+git clone https://github.com/MoisesMayyer/HelpDesk-api.git
 cd HelpDesk-api
 docker compose up --build
 ```
 
-O Compose inicia o MySQL e a API, aguarda o banco ficar saudável e aplica as migrações antes de iniciar a aplicação. A API fica disponível em **http://localhost:8000** e a documentação em **http://localhost:8000/docs**.
+API at **http://localhost:8000** · Swagger at **http://localhost:8000/docs** · ReDoc at **http://localhost:8000/redoc**
 
-Para parar os serviços, use `Ctrl+C` e depois `docker compose down`. Os dados do MySQl permanecem no volume `dados_mysql`; para removê-los também, use `docker compose down -v`.
+Stop: `docker compose down` (data preserved in the `dados_mysql` volume).
+Clean everything: `docker compose down -v`.
 
-## Testes
+**Local frontend** (containers running):
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open the URL printed by Vite (default **http://localhost:5173**). The Vite dev server proxies `/api` to `http://127.0.0.1:8000`; override with `HELPDESK_API_ALVO`. The API has **no CORS middleware**, so the frontend must be served through this proxy (or another reverse proxy that maps `/api` to the API). ES modules require HTTP; `file://` does not work.
 
-A suíte com pytest cobre autenticação, permissões, atribuição concorrente e transições de status dos chamados. O [workflow do GitHub Actions](.github/workflows/tests.yml) executa os testes com Python 3.11 e MySQL 8.4.
+### Environment variables (summary)
 
-Para executar a suíte completa localmente, use `python -m pytest`. Prefira um servidor MySQL de testes isolado via `TEST_DATABASE_URL`: a suíte precisa de permissão para criar e excluir bancos temporários.
+| Variable | Default | Usage |
+|---|---|---|
+| `DATABASE_URL` | — | MySQL connection (required) |
+| `SECRET_KEY` | — | JWT signing, at least 32 bytes (required) |
+| `ALGORITHM` | `HS256` | Token algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
 
-## Licença
+> `.env` in the repository root holds secrets and is ignored by Git. **Never commit** the `SECRET_KEY`, the database password, or a real `.env`.
 
-Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para mais detalhes.
+[Details: Alembic commands, tests, full variable list → `docs/details.md`](docs/details.md#alembic-commands-migrations)
+
+## Usage
+
+**Web interface:** there is no public sign-up. On the login screen, **Request an account** only informs the user to ask the company administrator; it does not send a request or create the account.
+
+On a fresh installation:
+
+1. Create the first administrator through the API using `POST /usuario/inicializar-admin` in Swagger. Send `nome`, `email` and `senha`; this route is available only while the database still has no users.
+2. Sign in with the defined e-mail and password. The initial administrator is taken to the ticket list.
+3. Open **Usuários** (Users) and create each person with name, e-mail and initial password. New accounts always start as **Funcionário** (Employee).
+4. Grant technician or administrator access with **Editar acesso** (Edit access). Accounts can also be deactivated; deactivated accounts cannot sign in.
+5. Open **Categorias** (Categories) and create at least one active category before opening tickets.
+
+**Via API (curl):**
+
+```bash
+# 1. Create the first administrator (empty database only, 201)
+curl -X POST http://localhost:8000/usuario/inicializar-admin \
+  -H "Content-Type: application/json" \
+  -d '{"nome": "Ana", "email": "ana@email.com", "senha": "senha123"}'
+
+# 2. Login (form-urlencoded, OAuth2)
+curl -X POST http://localhost:8000/auth/login \
+  -d "username=ana@email.com&password=senha123"
+
+# 3. Create a category (admin)
+TOKEN="paste-the-access-token-here"
+curl -X POST http://localhost:8000/categoria \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"nome": "Rede"}'
+
+# 4. Create an employee account (admin; always starts as funcionario)
+curl -X POST http://localhost:8000/usuario \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"nome": "Bruno", "email": "bruno@email.com", "senha": "senha123"}'
+
+# 5. Open a ticket (as the employee)
+curl -X POST http://localhost:8000/chamados \
+  -H "Authorization: Bearer $EMPLOYEE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"titulo": "Sem internet", "descricao": "Não conecta desde as 9h", "id_categoria": 1}'
+```
+
+[Full examples: refresh, queue, comments, resolve, close, return, reassign, history → `docs/details.md`](docs/details.md#full-api-examples-curl)
+
+## Endpoints
+
+All routes require `Authorization: Bearer <access_token>` unless noted.
+
+| Method | Route | Allowed | Description |
+|---|---|---|---|
+| `GET` | `/` | Public | Health check (`Hello World`) |
+| `POST` | `/auth/login` | Public | Login (form-urlencoded; returns access + refresh) |
+| `POST` | `/auth/refresh` | Refresh token in body | Issue a new access token |
+| `POST` | `/usuario/inicializar-admin` | Public (empty database only) | Create the first administrator |
+| `PATCH` | `/usuario/admin` | Any authenticated user | Dev shortcut: promote self to administrator |
+| `GET` | `/usuario` | Admin | List users |
+| `GET` | `/usuario/me` | Authenticated | Own profile |
+| `PUT` | `/usuario/me` | Authenticated | Update own name, e-mail and/or password |
+| `POST` | `/usuario` | Admin | Create account (always `funcionario`) |
+| `GET` | `/usuario/{id}` | Admin | Get user by ID |
+| `PUT` | `/usuario/{id}` | Admin | Change profile (`tipo`) and/or activation (`ativo`) |
+| `DELETE` | `/usuario/{id}` | Admin | Deactivate account (soft delete) |
+| `GET` | `/categoria` | Authenticated | List categories (`incluir_inativas=true` admin only) |
+| `GET` | `/categoria/{id}` | Authenticated | Get category by ID |
+| `POST` | `/categoria` | Admin | Create category |
+| `PUT` | `/categoria/{id}` | Admin | Rename and/or activate/deactivate category |
+| `DELETE` | `/categoria/{id}` | Admin | Deactivate category (soft delete) |
+| `GET` | `/chamados` | Authenticated | List tickets (filters, sorting, pagination) |
+| `GET` | `/chamados/{id}` | Authenticated (visibility rule) | Get ticket by ID |
+| `POST` | `/chamados` | Authenticated | Open ticket (`aberto`, priority `nao_classificada`) |
+| `PUT` | `/chamados/{id}/prioridade` | Technician | Classify priority (not closed) |
+| `PUT` | `/chamados/{id}/categoria` | Technician | Change category (active category, not closed) |
+| `POST` | `/chamados/{id}/assumir` | Technician | Take an open unassigned ticket |
+| `POST` | `/chamados/{id}/aguardar-resposta` | Assigned technician | `em_andamento` → `aguardando_resposta` |
+| `POST` | `/chamados/{id}/retomar` | Assigned technician | `aguardando_resposta` → `em_andamento` |
+| `POST` | `/chamados/{id}/resolver` | Assigned technician | `em_andamento` → `resolvido` (with solution text) |
+| `GET` | `/chamados/{id}/resolucao` | With ticket access | Get the last recorded solution |
+| `POST` | `/chamados/{id}/fechar` | Requester | `resolvido` → `fechado` |
+| `POST` | `/chamados/{id}/devolver` | Requester | `resolvido` → `em_andamento` (with reason) |
+| `PUT` | `/chamados/{id}/responsavel` | Admin | Reassign an assigned, non-closed ticket |
+| `POST` | `/chamados/{id}/comentarios` | Technician | Add internal comment |
+| `GET` | `/chamados/{id}/comentarios` | Technician or admin | List internal comments |
+| `GET` | `/chamados/{id}/historico` | Admin | List audit history |
+
+Ticket listing accepts `status`, `prioridade`, `id_categoria`, `id_tecnico`, `sem_tecnico` (bool), `ordem` (`aberto_em`, `id`, `prioridade`, `status`), `direcao` (`asc`/`desc`), `limite` (1–100, default 20) and `deslocamento`. There is no total count in the response.
+
+## Business rules
+
+| Resource | Rule |
+|---|---|
+| Profile | `funcionario` sees only own tickets; `tecnico` and `administrador` see all |
+| Ticket visibility | Accessing another user's ticket as `funcionario` → `404` |
+| Ticket opening | Any authenticated user; title, description and an active category; requester comes from the token |
+| Assignment | Technician takes an `aberto` ticket with no technician; row locked with `SELECT ... FOR UPDATE`, second attempt → `409` |
+| Priority / category | Any technician may change them on non-closed tickets; requires an active category |
+| Service actions | `aguardar-resposta`, `retomar`, `resolver` only by the assigned technician |
+| Solution | Required text, recorded as a history event while `em_andamento` |
+| Close / return | Only the requester, only while `resolvido`; `fechar` sets `concluido_em`, `devolver` requires a reason and keeps the same technician |
+| Reassignment | Admin only; ticket must be assigned and not closed; target must be an active technician; status is unchanged |
+| Closed ticket | Terminal: no priority, category, reassignment or further transitions |
+| Internal comments | Only technicians create; technicians and administrators read; not visible to employees |
+| History | Admins only; records opening, assignment, status, priority, category, solution, return, closing and reassignment with author, date, old and new values |
+| Users | No public sign-up; admin creates accounts always as `funcionario`; deletion is logical (`ativo=false`) |
+| Last admin | Cannot deactivate or demote the last active administrator → `409` |
+| Categories | Deletion is logical; inactive categories cannot be used; hidden from non-admin (`404`), `incluir_inativas` admin only |
+| Session | Access token 30 min; refresh 7 days and **not rotated**; password change or deactivation invalidates old tokens (`versao_token`) |
+| Password | 8–128 characters, not only spaces, hashed with Argon2 |
+| Rate limit | Default 120 req/min/IP; login 10/min; `GET /chamados` 240/min |
+
+> [!CAUTION]
+> The `PATCH /usuario/admin` route lets any authenticated user become an administrator. It exists as a development shortcut and must be removed or protected before any public exposure.
+
+> [!NOTE]
+> `POST /usuario/inicializar-admin` works only while the database has no users (inactive accounts count) and requires MySQL. Concurrent calls: one succeeds (`201`), the other returns `409`.
+
+## Status codes
+
+| Code | When it happens |
+|---|---|
+| `200` | Reads, login, refresh, updates, status actions, self-promotion |
+| `201` | User, category, ticket and comment created; initial admin created |
+| `204` | `DELETE` on users and categories (soft delete) |
+| `401` | Missing/invalid/expired token; inactive or nonexistent user; stale token version; bad credentials |
+| `403` | Insufficient profile; not the assigned technician or not the requester; `incluir_inativas` by non-admin |
+| `404` | Record not found; employee accessing someone else's ticket; inactive category for non-admin |
+| `409` | Duplicate e-mail; ticket already assigned; invalid status transition; closed ticket; last active admin; bootstrap with existing users |
+| `422` | Pydantic validation error; inactive/nonexistent category on ticket; invalid technician; ID out of range |
+| `429` | Rate limit exceeded (`Retry-After` header) |
+| `503` | `inicializar-admin` on non-MySQL database, with no selected database, or with unavailable lock |
+
+## Data model
+
+```text
+usuarios (1) ──< chamados        (requester, id_usuario)
+usuarios (1) ──< chamados        (technician, id_tecnico, nullable)
+usuarios (1) ──< comentarios_internos
+usuarios (1) ──< historico_chamados
+categorias (1) ──< chamados
+chamados (1) ──< comentarios_internos
+chamados (1) ──< historico_chamados
+```
+
+| Table | Main fields |
+|---|---|
+| `usuarios` | `id`, `nome`, `email` (unique), `senha_hash`, `versao_token`, `tipo` (`funcionario`/`tecnico`/`administrador`), `ativo` |
+| `categorias` | `id`, `nome`, `ativo` |
+| `chamados` | `id`, `id_usuario`, `id_tecnico`, `id_categoria`, `titulo`, `descricao`, `aberto_em`, `concluido_em`, `status`, `prioridade` |
+| `comentarios_internos` | `id`, `id_chamado`, `id_usuario`, `conteudo`, `criado_em` |
+| `historico_chamados` | `id`, `id_chamado`, `id_usuario`, `tipo`, `anterior`, `novo`, `criado_em` |
+
+- Relationships are **1:N** with no ORM `relationship`; joins are done explicitly in the route queries
+- `status` and `prioridade` (and `usuarios.tipo`) use MySQL enums; `prioridade` values: `nao_classificada`, `baixa`, `media`, `alta`, `critica`
+- FKs have no `ON DELETE` clause (MySQL default); deletion is logical everywhere
+- Dates are stored as UTC naive `DATETIME` and returned as ISO strings without offset
+- `resolucao` is stored as a history event of type `resolucao`, not as a ticket column
+
+## Technical details
+
+Alembic commands, full variable list, tests, extensive curl examples, folder structure, architectural decisions (ADR), quality, frontend notes and CI:
+
+→ **[`docs/details.md`](docs/details.md)**

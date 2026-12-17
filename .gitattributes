@@ -1,0 +1,12 @@
+# Normalização de fim de linha
+* text=auto eol=lf
+
+# Contexto de função/tag nos diffs (drivers nativos do Git)
+*.py   text diff=python
+*.js   text diff=javascript
+*.html text diff=html
+*.css  text diff=css
+
+# Arquivos gerados fora das estatísticas de linguagem do GitHub
+frontend/package-lock.json linguist-generated
+alembic/versions/**        linguist-vendored
